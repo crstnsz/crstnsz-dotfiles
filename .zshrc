@@ -12,6 +12,7 @@ plugins=(
     extract
     sudo
     dotnet
+    fzf
 )
 
 # Verifica se o comando 'docker' existe no sistema

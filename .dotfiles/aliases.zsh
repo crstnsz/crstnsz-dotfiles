@@ -16,6 +16,8 @@ alias cf=set export CURRENT_FILE=
 #kubernetes
 alias k="kubectll"
 
+#git
+alias gqd="git --no-pager diff"
 
 if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
     # Abre o PowerShell puro como Admin
