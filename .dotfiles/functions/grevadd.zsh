@@ -5,8 +5,11 @@ grevadd() {
     return 1
   }
 
+  local repo_root
+  repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+
   local -a files types
-  local diff_out untracked_out total i file type choice resp sel
+  local total i file choice resp sel
   local current_idx selected_file selected_type show_diff
 
   # Função auxiliar para recarregar lista de arquivos pendentes
@@ -14,15 +17,32 @@ grevadd() {
     files=()
     types=()
 
-    diff_out="$(git diff --name-only 2>/dev/null)"
+    local diff_out="$(git -C "$repo_root" diff --name-status 2>/dev/null)"
     if [[ -n "$diff_out" ]]; then
-      for file in ${(f)diff_out}; do
-        files+=("$file")
-        types+=("MODIFICADO")
+      local line
+      for line in ${(f)diff_out}; do
+        local parts=("${(@ps:\t:)line}")
+        local st="${parts[1]}"
+        local f="${parts[2]}"
+
+        # Se for renomeado (ex: R100), o destino é o 3º elemento
+        if [[ "$st" =~ ^R ]] && (( ${#parts[@]} >= 3 )); then
+          f="${parts[3]}"
+        fi
+
+        [[ -z "$f" ]] && continue
+
+        if [[ "$st" =~ ^D ]]; then
+          files+=("$f")
+          types+=("DELETADO")
+        else
+          files+=("$f")
+          types+=("MODIFICADO")
+        fi
       done
     fi
 
-    untracked_out="$(git ls-files --others --exclude-standard 2>/dev/null)"
+    local untracked_out="$(git -C "$repo_root" ls-files --others --exclude-standard 2>/dev/null)"
     if [[ -n "$untracked_out" ]]; then
       for file in ${(f)untracked_out}; do
         files+=("$file")
@@ -37,15 +57,21 @@ grevadd() {
   _grevadd_show_file() {
     local f="$1"
     local t="$2"
+    local full_path="$repo_root/$f"
 
     echo "\n=== [$t] $f ==="
-    if [[ "$t" == "MODIFICADO" ]]; then
-      git --no-pager diff "$f"
+    if [[ "$t" == "MODIFICADO" || "$t" == "DELETADO" ]]; then
+      # O '--' é essencial para evitar erro caso o arquivo tenha sido deletado
+      git -C "$repo_root" --no-pager diff -- "$f"
     else
-      if command -v bat >/dev/null 2>&1; then
-        bat --style=numbers --paging=never "$f"
+      if [[ -f "$full_path" ]]; then
+        if command -v bat >/dev/null 2>&1; then
+          bat --style=numbers --paging=never "$full_path"
+        else
+          cat "$full_path"
+        fi
       else
-        cat "$f"
+        echo "(Arquivo não encontrado no disco)"
       fi
     fi
   }
@@ -64,6 +90,8 @@ grevadd() {
       local t="${types[$i]}"
       if [[ "$t" == "MODIFICADO" ]]; then
         printf "  \033[1;36m[%2d]\033[0m \033[1;33m[%-10s]\033[0m %s\n" "$i" "$t" "$f"
+      elif [[ "$t" == "DELETADO" ]]; then
+        printf "  \033[1;36m[%2d]\033[0m \033[1;31m[%-10s]\033[0m %s\n" "$i" "$t" "$f"
       else
         printf "  \033[1;36m[%2d]\033[0m \033[1;32m[%-10s]\033[0m %s\n" "$i" "$t" "$f"
       fi
@@ -88,7 +116,7 @@ grevadd() {
     _grevadd_load_files
 
     if (( total == 0 )); then
-      echo "\nNenhum arquivo modificado ou novo para revisar."
+      echo "\nNenhum arquivo modificado, deletado ou novo para revisar."
       return 0
     fi
 
@@ -133,20 +161,30 @@ grevadd() {
         show_diff=false
       fi
 
+      # Cor do tipo de arquivo para o menu
+      local type_color="\033[1;33m"
+      if [[ "$selected_type" == "DELETADO" ]]; then
+        type_color="\033[1;31m"
+      elif [[ "$selected_type" == "NOVO" ]]; then
+        type_color="\033[1;32m"
+      fi
+
       # Menu de opções para o arquivo corrente
       echo "\n------------------------------------------------------"
-      echo "Arquivo [$current_idx/$total]: \033[1;33m$selected_file\033[0m ($selected_type)"
+      echo "Arquivo [$current_idx/$total]: \033[1;33m$selected_file\033[0m (${type_color}${selected_type}\033[0m)"
       echo "  \033[1;32m[A]\033[0m Git add e próximo"
       echo "  \033[1;34m[P]\033[0m Próximo (ignorar/pular)"
       echo "  \033[1;36m[L]\033[0m Listar arquivos para escolher"
-      echo "  \033[1;35m[E]\033[0m Editar arquivo no editor"
+      if [[ "$selected_type" != "DELETADO" ]]; then
+        echo "  \033[1;35m[E]\033[0m Editar arquivo no editor"
+      fi
       echo "  \033[1;31m[S]\033[0m Sair"
       echo "------------------------------------------------------"
       echo -n "Opção [A/p/l/e/s]: "
       read -r choice
 
       if [[ "$choice" =~ ^[aA]$ ]]; then
-        git add "$selected_file"
+        git -C "$repo_root" add -- "$selected_file"
         echo "✔ '$selected_file' adicionado!"
         _grevadd_load_files
         # Ao adicionar, o item sai da lista e o próximo passa a ocupar current_idx
@@ -158,9 +196,14 @@ grevadd() {
       elif [[ "$choice" =~ ^[lL]$ ]]; then
         _grevadd_list_and_select
       elif [[ "$choice" =~ ^[eE]$ ]]; then
-        hx "$selected_file"
-        _grevadd_load_files
-        show_diff=true
+        if [[ "$selected_type" == "DELETADO" || ! -e "$repo_root/$selected_file" ]]; then
+          echo "\n⚠️  O arquivo foi deletado e não pode ser aberto para edição."
+          show_diff=false
+        else
+          hx "$repo_root/$selected_file"
+          _grevadd_load_files
+          show_diff=true
+        fi
       elif [[ "$choice" =~ ^[sSqQ]$ || "$choice" == "sair" || "$choice" == "quit" ]]; then
         break
       else
@@ -170,7 +213,7 @@ grevadd() {
     done
 
     echo "\nRevisão concluída. Status atual:"
-    git status -s
+    git -C "$repo_root" status -s
   } always {
     unfunction _grevadd_load_files _grevadd_show_file _grevadd_list_and_select 2>/dev/null
   }
