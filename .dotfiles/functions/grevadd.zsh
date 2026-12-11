@@ -9,7 +9,7 @@ grevadd() {
   repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
 
   local -a files types
-  local total i file choice resp sel
+  local total i file choice resp sel confirm
   local current_idx selected_file selected_type show_diff
 
   # Função auxiliar para recarregar lista de arquivos pendentes
@@ -178,9 +178,12 @@ grevadd() {
       if [[ "$selected_type" != "DELETADO" ]]; then
         echo "  \033[1;35m[E]\033[0m Editar arquivo no editor"
       fi
+      if [[ "$selected_type" != "NOVO" ]]; then
+        echo "  \033[1;31m[D]\033[0m Desfazer alterações (git restore)"
+      fi
       echo "  \033[1;31m[S]\033[0m Sair"
       echo "------------------------------------------------------"
-      echo -n "Opção [A/p/l/e/s]: "
+      echo -n "Opção [a/p/l/e/d/s]: "
       read -r choice
 
       if [[ "$choice" =~ ^[aA]$ ]]; then
@@ -204,10 +207,31 @@ grevadd() {
           _grevadd_load_files
           show_diff=true
         fi
+      elif [[ "$choice" =~ ^[dD]$ || "$choice" == "desfazer" ]]; then
+        if [[ "$selected_type" == "NOVO" ]]; then
+          echo "\n⚠️  O arquivo é novo (não rastreado) e não pode ser restaurado com git restore."
+          show_diff=false
+        else
+          echo -n "Tem certeza que deseja desfazer as alterações em '$selected_file'? [s/N]: "
+          read -r confirm
+          if [[ "$confirm" =~ ^[sSyY]$ || "$confirm" =~ ^(sim|yes)$ ]]; then
+            if git -C "$repo_root" restore -- "$selected_file"; then
+              echo "✔ Alterações desfeitas em '$selected_file'!"
+              _grevadd_load_files
+              show_diff=true
+            else
+              echo "❌ Erro ao executar git restore em '$selected_file'."
+              show_diff=false
+            fi
+          else
+            echo "Operação cancelada."
+            show_diff=false
+          fi
+        fi
       elif [[ "$choice" =~ ^[sSqQ]$ || "$choice" == "sair" || "$choice" == "quit" ]]; then
         break
       else
-        echo "Opção inválida: '$choice'. Digite A, P, L, E ou S."
+        echo "Opção inválida: '$choice'. Digite A, P, L, E, D ou S."
         show_diff=false
       fi
     done
