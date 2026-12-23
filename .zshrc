@@ -62,5 +62,9 @@ if [[ -n "$DOTNET_TOOLS" ]]; then
   PATH="$DOTNET_TOOLS:$PATH"
 fi
 
+if [[ -n "$DOTNET_ROOT" ]]; then
+  PATH="$DOTNET_ROOT:$PATH"
+fi
+
 # Added by Antigravity CLI installer
 export PATH="~/bin:/home/crstnsz/.local/bin:$PATH"

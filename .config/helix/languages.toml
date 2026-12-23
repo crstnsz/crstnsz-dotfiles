@@ -1,16 +1,9 @@
-﻿use-grammars = { except = [ "wren", "gemini" ] }
-
 [language-server.csharp-ls]
 command = "csharp-ls"
+args = ["server", "--stdio"]
 
 [[language]]
 name = "c-sharp"
-scope = "source.csharp"
-injection-regex = "c-?sharp"
-file-types = ["cs", "csx", "cake"]
-roots = ["*.slnx", "*.sln", "*.csproj"]
-comment-token = ["//", "///"]
-block-comment-tokens = { start = "/*", end = "*/" }
-indent = { tab-width = 4, unit = "\t" }
-language-servers = [ "roslyn-language-server", "omnisharp", "csharp-ls" ]
+language-servers = ["csharp-ls"]
+formatter = { command = "csharpier", args = ["format"] }
 auto-pairs = { '"' = '"', '(' = ')', '[' = ']', '{' = '}', '`' = '`' }
